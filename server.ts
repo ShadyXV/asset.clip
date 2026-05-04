@@ -303,12 +303,12 @@ async function startServer() {
     const distPath = path.join(__dirname, 'dist');
     app.use(express.static(distPath));
     // Important: Use * for v4 or *all for v5. The prompt says Express v4 is installed (package.json has "express": "^4.21.2")
-    app.get('*', (req, res) => {
+    app.get('*all', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
-  app.post('*', (req, res) => {
+  app.post('*all', (req, res) => {
     res.status(404).json({ error: 'Cannot POST ' + req.url });
   });
 
