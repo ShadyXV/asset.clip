@@ -2,6 +2,8 @@
 
 A simple web tool for quickly cropping and exporting multiple assets from a single image sheet. Upload an image, define your crop areas, and export them as a zip file.
 
+<img width="2544" height="2022" alt="Screenshot 2026-05-05 at 20 17 12" src="https://github.com/user-attachments/assets/3359dfcb-f80f-44a0-8253-69cdf8dd245d" />
+
 ## Features
 
 - **Interactive Cropping:** Use your mouse to draw and resize crop areas directly on the uploaded image.
