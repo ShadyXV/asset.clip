@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { Stage, Layer, Image as KonvaImage, Rect, Transformer, Group, Text } from 'react-konva';
+import { Stage, Layer, Image as KonvaImage, Rect, Transformer, Group, Text, Line } from 'react-konva';
 import useImage from 'use-image';
 import { ZoomIn, ZoomOut, MousePointer2, Hand, Grid, Plus } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
@@ -9,6 +9,27 @@ function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 import type { Crop, ImageDetails } from '../types';
+
+export type Guideline = {
+  id: string;
+  points: [number, number, number, number];
+  orientation: 'V' | 'H';
+};
+
+export function getLineGuideStops(crops: Crop[], skipCropId: string) {
+  const vertical: number[] = [];
+  const horizontal: number[] = [];
+
+  for (const crop of crops) {
+    if (crop.id === skipCropId) continue;
+    vertical.push(crop.source.x);
+    vertical.push(crop.source.x + crop.source.width);
+    horizontal.push(crop.source.y);
+    horizontal.push(crop.source.y + crop.source.height);
+  }
+
+  return { vertical, horizontal };
+}
 
 interface CropCanvasProps {
   imageDetails: ImageDetails;
@@ -25,16 +46,20 @@ interface CropCanvasProps {
 
 const CropRectangle = ({ 
   crop, 
+  allCrops,
   isSelected, 
   onSelect, 
   onChange,
-  snap
+  snap,
+  onGuidesChange
 }: { 
   crop: Crop, 
+  allCrops: Crop[],
   isSelected: boolean, 
   onSelect: () => void, 
   onChange: (newAttrs: any) => void,
-  snap: boolean
+  snap: boolean,
+  onGuidesChange: (guides: Guideline[]) => void
 }) => {
   const shapeRef = useRef<any>(null);
   const trRef = useRef<any>(null);
@@ -62,25 +87,112 @@ const CropRectangle = ({
         dash={[10, 5]}
         draggable
         onDragMove={(e) => {
+          const node = e.target;
+          let x = node.x();
+          let y = node.y();
+          const width = node.width() * node.scaleX();
+          const height = node.height() * node.scaleY();
+
+          let gridX = x;
+          let gridY = y;
           if (snap) {
-            const x = Math.round(e.target.x() / 20) * 20;
-            const y = Math.round(e.target.y() / 20) * 20;
-            e.target.x(x);
-            e.target.y(y);
+            gridX = Math.round(x / 20) * 20;
+            gridY = Math.round(y / 20) * 20;
           }
+
+          const stops = getLineGuideStops(allCrops, crop.id);
+          const threshold = 5;
+
+          const edges = {
+            vertical: [
+              { guide: x, offset: 0 },
+              { guide: x + width, offset: width }
+            ],
+            horizontal: [
+              { guide: y, offset: 0 },
+              { guide: y + height, offset: height }
+            ]
+          };
+
+          let finalX = gridX;
+          let finalY = gridY;
+          let minVDist = threshold + 1;
+          let minHDist = threshold + 1;
+
+          for (const edge of edges.vertical) {
+            for (const stop of stops.vertical) {
+              const dist = Math.abs(stop - edge.guide);
+              if (dist < minVDist) {
+                minVDist = dist;
+                finalX = stop - edge.offset;
+              }
+            }
+          }
+
+          for (const edge of edges.horizontal) {
+            for (const stop of stops.horizontal) {
+              const dist = Math.abs(stop - edge.guide);
+              if (dist < minHDist) {
+                minHDist = dist;
+                finalY = stop - edge.offset;
+              }
+            }
+          }
+
+          node.x(finalX);
+          node.y(finalY);
+
+          let newGuides: Guideline[] = [];
+          const getMatch = (val: number, arr: number[]) => arr.find(stop => Math.abs(stop - val) < 0.1);
+
+          const vLeft = getMatch(finalX, stops.vertical);
+          const vRight = getMatch(finalX + width, stops.vertical);
+          const hTop = getMatch(finalY, stops.horizontal);
+          const hBottom = getMatch(finalY + height, stops.horizontal);
+
+          if (vLeft !== undefined) newGuides.push({ id: `v-l`, points: [vLeft, -10000, vLeft, 10000], orientation: 'V' });
+          else if (vRight !== undefined) newGuides.push({ id: `v-r`, points: [vRight, -10000, vRight, 10000], orientation: 'V' });
+
+          if (hTop !== undefined) newGuides.push({ id: `h-t`, points: [-10000, hTop, 10000, hTop], orientation: 'H' });
+          else if (hBottom !== undefined) newGuides.push({ id: `h-b`, points: [-10000, hBottom, 10000, hBottom], orientation: 'H' });
+
+          onGuidesChange(newGuides);
         }}
         onDragEnd={(e) => {
           let x = e.target.x();
           let y = e.target.y();
-          if (snap) {
-            x = Math.round(x / 20) * 20;
-            y = Math.round(y / 20) * 20;
-          }
+          
           onChange({
             ...crop.source,
             x: x,
             y: y,
           });
+          onGuidesChange([]);
+        }}
+        onTransform={(e) => {
+          const node = shapeRef.current;
+          const x = node.x();
+          const y = node.y();
+          const width = node.width() * node.scaleX();
+          const height = node.height() * node.scaleY();
+
+          const stops = getLineGuideStops(allCrops, crop.id);
+          let newGuides: Guideline[] = [];
+
+          const getMatch = (val: number, arr: number[]) => arr.find(stop => Math.abs(stop - val) < 0.1);
+
+          const vLeft = getMatch(x, stops.vertical);
+          const vRight = getMatch(x + width, stops.vertical);
+          const hTop = getMatch(y, stops.horizontal);
+          const hBottom = getMatch(y + height, stops.horizontal);
+
+          if (vLeft !== undefined) newGuides.push({ id: 'v-l', points: [vLeft, -10000, vLeft, 10000], orientation: 'V' });
+          else if (vRight !== undefined) newGuides.push({ id: 'v-r', points: [vRight, -10000, vRight, 10000], orientation: 'V' });
+
+          if (hTop !== undefined) newGuides.push({ id: 'h-t', points: [-10000, hTop, 10000, hTop], orientation: 'H' });
+          else if (hBottom !== undefined) newGuides.push({ id: 'h-b', points: [-10000, hBottom, 10000, hBottom], orientation: 'H' });
+
+          onGuidesChange(newGuides);
         }}
         onTransformEnd={(e) => {
           const node = shapeRef.current;
@@ -94,13 +206,6 @@ const CropRectangle = ({
           let y = node.y();
           let w = Math.max(5, node.width() * scaleX);
           let h = Math.max(5, node.height() * scaleY);
-          
-          if (snap) {
-            x = Math.round(x / 20) * 20;
-            y = Math.round(y / 20) * 20;
-            w = Math.round(w / 20) * 20;
-            h = Math.round(h / 20) * 20;
-          }
 
           onChange({
             ...crop.source,
@@ -109,23 +214,82 @@ const CropRectangle = ({
             width: w,
             height: h,
           });
+          onGuidesChange([]);
         }}
       />
       {isSelected && (
         <Transformer
           ref={trRef}
           boundBoxFunc={(oldBox, newBox) => {
-            // limit resize
             if (newBox.width < 5 || newBox.height < 5) {
               return oldBox;
             }
+
+            let finalBox = { ...newBox };
+
             if (snap) {
-              newBox.x = Math.round(newBox.x / 20) * 20;
-              newBox.y = Math.round(newBox.y / 20) * 20;
-              newBox.width = Math.round(newBox.width / 20) * 20;
-              newBox.height = Math.round(newBox.height / 20) * 20;
+              finalBox.x = Math.round(newBox.x / 20) * 20;
+              finalBox.y = Math.round(newBox.y / 20) * 20;
+              finalBox.width = Math.round(newBox.width / 20) * 20;
+              finalBox.height = Math.round(newBox.height / 20) * 20;
             }
-            return newBox;
+
+            const stops = getLineGuideStops(allCrops, crop.id);
+            const threshold = 5;
+
+            const changingLeft = Math.abs(newBox.x - oldBox.x) > 0.01;
+            const changingTop = Math.abs(newBox.y - oldBox.y) > 0.01;
+            const changingRight = Math.abs((newBox.x + newBox.width) - (oldBox.x + oldBox.width)) > 0.01;
+            const changingBottom = Math.abs((newBox.y + newBox.height) - (oldBox.y + oldBox.height)) > 0.01;
+
+            let minVDist = threshold + 1;
+            let minHDist = threshold + 1;
+
+            if (changingLeft) {
+              for (const stop of stops.vertical) {
+                const dist = Math.abs(stop - newBox.x);
+                if (dist < minVDist) {
+                  minVDist = dist;
+                  finalBox.x = stop;
+                  finalBox.width = newBox.width + (newBox.x - stop);
+                }
+              }
+            }
+
+            if (changingRight) {
+              minVDist = threshold + 1;
+              for (const stop of stops.vertical) {
+                const dist = Math.abs(stop - (newBox.x + newBox.width));
+                if (dist < minVDist) {
+                  minVDist = dist;
+                  finalBox.width = stop - newBox.x;
+                }
+              }
+            }
+
+            if (changingTop) {
+              for (const stop of stops.horizontal) {
+                const dist = Math.abs(stop - newBox.y);
+                if (dist < minHDist) {
+                  minHDist = dist;
+                  finalBox.y = stop;
+                  finalBox.height = newBox.height + (newBox.y - stop);
+                }
+              }
+            }
+
+            if (changingBottom) {
+              minHDist = threshold + 1;
+              for (const stop of stops.horizontal) {
+                const dist = Math.abs(stop - (newBox.y + newBox.height));
+                if (dist < minHDist) {
+                  minHDist = dist;
+                  finalBox.height = stop - newBox.y;
+                }
+              }
+            }
+
+            return finalBox;
           }}
         />
       )}
@@ -149,6 +313,7 @@ export const CropCanvas: React.FC<CropCanvasProps> = ({
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<any>(null);
+  const [guidelines, setGuidelines] = useState<Guideline[]>([]);
 
   useEffect(() => {
     const updateSize = () => {
@@ -385,10 +550,20 @@ export const CropCanvas: React.FC<CropCanvasProps> = ({
             <CropRectangle
               key={crop.id}
               crop={crop}
+              allCrops={crops}
               isSelected={crop.id === selectedCropId}
               onSelect={() => onSelectCrop(crop.id)}
               onChange={(newSource) => onChangeCrop(crop.id, newSource)}
               snap={snap}
+              onGuidesChange={setGuidelines}
+            />
+          ))}
+          {guidelines.map(guide => (
+            <Line
+              key={guide.id}
+              points={guide.points}
+              stroke="#3B82F6"
+              strokeWidth={1}
             />
           ))}
         </Layer>
