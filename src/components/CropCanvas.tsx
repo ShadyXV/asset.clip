@@ -174,11 +174,29 @@ export const CropCanvas: React.FC<CropCanvasProps> = ({
         zoomManual(1.2);
       } else if (e.key === '-' || e.key === '_') {
         zoomManual(1 / 1.2);
+      } else if (selectedCropId && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+        const crop = crops.find(c => c.id === selectedCropId);
+        if (crop) {
+          const step = e.shiftKey ? 10 : 1;
+          let dx = 0;
+          let dy = 0;
+          if (e.key === 'ArrowUp') dy = -step;
+          if (e.key === 'ArrowDown') dy = step;
+          if (e.key === 'ArrowLeft') dx = -step;
+          if (e.key === 'ArrowRight') dx = step;
+          
+          onChangeCrop(selectedCropId, {
+            ...crop.source,
+            x: crop.source.x + dx,
+            y: crop.source.y + dy,
+          });
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [containerSize]);
+  }, [containerSize, selectedCropId, crops, onChangeCrop]);
 
   const checkDeselect = (e: any) => {
     const clickedOnEmpty = e.target === e.target.getStage();
